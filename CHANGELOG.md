@@ -1,5 +1,10 @@
 # 版本变更
 
+## 未发布
+
+- 明确 `live_compact_context` 的 `find`/`read` 分工：`find` 返回的 `x*`/`r*` 只能用于 `fold`/`replace` 的 `start_id`/`end_id`，`read` 只接受 `fold:index`、`fold:<foldId>[:catalog]`、`cut:`、`ingress:` 或工具调用 ID。
+- `read` 遇到无效目标或误传 `find` 范围 ID 时返回可操作的说明，不再统一报归档不可用；补全工具参数说明，并在非空 `find` 结果中提示后续用法。
+
 ## v1.3.0 (2026-12-24)
 
 对齐 Penro Loop v1.2.0 的完整 Tier 1 功能，参见 [arXiv:2612.27532](https://arxiv.org/abs/2612.27532)。

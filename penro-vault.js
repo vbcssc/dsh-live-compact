@@ -22,6 +22,14 @@ export { validId };
 const denied = () => {
   throw Error("Unknown or unavailable session archive");
 };
+const READ_TARGET_GUIDE =
+  "Valid read targets: 'fold:index', 'fold:<foldId>' (optional ':catalog' or '#L<start>-L<end>'/'#S<seq>'), 'cut:<compactionId>', 'ingress:<key>', or a tool call ID. The x*/r* IDs returned by find are range IDs for fold/replace start_id/end_id, not read targets.";
+const invalidReadTarget = (target) => {
+  throw Error(`Invalid read target ${JSON.stringify(target)}. ${READ_TARGET_GUIDE}`);
+};
+const findRangeTarget = (id) => {
+  throw Error(`${JSON.stringify(id)} is a find range ID, not a read target. Use it only as fold/replace start_id or end_id; to read archived content call action='read' with target='fold:index' first, then fold:<foldId>, cut:<compactionId>, ingress:<key>, or a tool call ID.`);
+};
 
 function location(session, target) {
   const sid = session.id;
@@ -171,11 +179,19 @@ export function loadArchive(session, target) {
 
 function lookup(session, target, resultSeq) {
   const match = /^(?:(ingress|cut|fold):)?([^:]+)(:catalog)?$/.exec(target);
-  if (!match || !validId(session.id)) denied();
+  if (!match) invalidReadTarget(target);
+  if (!validId(session.id)) denied();
   const [, kind, id, catalog] = match;
-  if (!validArchiveId(kind ?? "ingress", id)) denied();
-  if (catalog && kind !== "fold") denied();
-  if (kind === "fold" && id === "index" && !catalog) return visibleIndex(session);
+  if (kind === undefined && /^[xr]\d+$/.test(id)) findRangeTarget(id);
+  if (!validArchiveId(kind ?? "ingress", id)) invalidReadTarget(target);
+  if (catalog && kind !== "fold") invalidReadTarget(target);
+  if (kind === "fold" && id === "index") {
+    if (catalog) invalidReadTarget(target);
+    return visibleIndex(session);
+  }
+  if (kind === "fold" && !/^[a-f0-9-]{36}$/.test(id)) {
+    throw Error(`Invalid fold archive ID ${JSON.stringify(id)}: use target='fold:index' to list current checkpoints, then 'fold:<foldId>' or 'fold:<foldId>:catalog'.`);
+  }
   if (kind === "ingress" || kind === "fold") {
     const data = loadArchive(session, kind + ":" + id);
     return catalog ? data.record.catalog : data.text;
@@ -202,7 +218,9 @@ function lookup(session, target, resultSeq) {
     throw Error(`Ambiguous tool call ID; select a result by sequence: ${targets.join(", ")}`);
   }
   const event = resultSeq === undefined ? matches[0] : matches.find((e) => e.seq === resultSeq);
-  if (!event) denied();
+  if (!event) {
+    throw Error(`Unknown read target ${JSON.stringify(target)}: no such tool call ID in this session. ${READ_TARGET_GUIDE}`);
+  }
   const original = event.data.message.content
     .filter((b) => b.type === "text")
     .map((b) => b.text)

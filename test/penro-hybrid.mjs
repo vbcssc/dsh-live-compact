@@ -807,6 +807,30 @@ function assertTiming(x, folds) {
   return committed.length;
 }
 
+test("hybrid: context tool explains find range IDs versus read targets", async (t) => {
+  const x = await setup(t);
+  x.begin();
+  x.round("lookup", "unique searchable evidence");
+  x.end();
+  x.begin("Current");
+  const tool = x.tool();
+  assert.match(tool.description, /x\*\/r\* range IDs.*NOT valid read targets/);
+  assert.match(tool.parameters.properties.target.description, /NOT read targets/);
+  assert.match(tool.parameters.properties.queries.description, /not read targets/);
+  assert.match(tool.parameters.properties.changes.description, /start_id\/end_id/);
+  const result = await x.context({ action: "find", queries: ["unique searchable evidence"] });
+  assert.equal(result.matches.length, 1);
+  assert.match(result.hint, /range IDs for fold\/replace start_id\/end_id, not read targets/);
+  await assert.rejects(
+    x.context({ action: "read", target: result.matches[0].id }),
+    /is a find range ID, not a read target/,
+  );
+  await assert.rejects(
+    x.context({ action: "read", target: "fold:not-a-uuid" }),
+    /Invalid fold archive ID/,
+  );
+});
+
 test("hybrid: single group fold, checkpoint floor and separate lifecycle accounting", async (t) => {
   const x = await setup(t);
   x.begin();

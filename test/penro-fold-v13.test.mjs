@@ -186,8 +186,11 @@ for (const count of [0, 19, 20, 21]) test(`v13: find reports the ${count}-match 
   const result = await x.context({ action: "find", queries: ["unique needle"] });
   assert.equal(result.matches.length, Math.min(20, count));
   assert.equal(result.truncated, count >= 20 ? true : undefined);
-  if (count < 20) assert.deepEqual(Object.keys(result), ["matches"]);
-  assert.equal(result.hint, count >= 20 ? "Showing first 20 matches; narrow queries to see more." : undefined);
+  if (count === 0) assert.deepEqual(Object.keys(result), ["matches"]);
+  else assert.deepEqual(Object.keys(result), count >= 20 ? ["matches", "truncated", "hint"] : ["matches", "hint"]);
+  if (count === 0) assert.equal(result.hint, undefined);
+  else assert.match(result.hint, /matches\[\]\.id are range IDs for fold\/replace start_id\/end_id, not read targets/);
+  if (count >= 20) assert.ok(result.hint.startsWith("Showing first 20 matches; narrow queries to see more. "));
 });
 
 for (const count of [20, 21]) test(`v13: paper-v1 keeps its ${count}-match search contract`, async (t) => {
@@ -201,7 +204,7 @@ for (const count of [20, 21]) test(`v13: paper-v1 keeps its ${count}-match searc
   else {
     const result = await x.context(query);
     assert.equal(result.matches.length, 20);
-    assert.equal(result.hint, undefined);
+    assert.match(result.hint, /matches\[\]\.id are range IDs for fold\/replace start_id\/end_id, not read targets/);
     assert.equal(result.truncated, undefined);
   }
 });

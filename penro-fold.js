@@ -716,9 +716,9 @@ export class PenroSessionController {
       const outer = calls(active?.messages[0]);
       if (this.grant && outer.length === 1 && outer[0].id === (exec.rootCallId || exec.callId))
         this.grant.retryStep = active.start;
-      return truncated
-        ? { matches, truncated: true, hint: "Showing first 20 matches; narrow queries to see more." }
-        : { matches };
+      const rangeHint = "matches[].id are range IDs for fold/replace start_id/end_id, not read targets; to read checkpoints use action='read' with target='fold:index'.";
+      if (truncated) return { matches, truncated: true, hint: "Showing first 20 matches; narrow queries to see more. " + rangeHint };
+      return matches.length ? { matches, hint: rangeHint } : { matches };
     }
     if (!["fold", "replace"].includes(args.action) || !hybridSettings(this.engine.liveConfig).stageFold)
       throw Error("Unsupported action");

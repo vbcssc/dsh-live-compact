@@ -11,29 +11,48 @@ const registries = new WeakMap(),
 const original = (value) => value?.[Symbol.for("cordis.original")] ?? value;
 const string = { type: "string" },
   integer = { type: "integer" };
+const idDescription = "Completed group/range ID returned by find (x* or r*, e.g. r001234) or a range ID from the <live_compact_notice>.";
 const parameters = {
   type: "object",
   required: ["action"],
   additionalProperties: false,
   properties: {
-    action: { type: "string", enum: ["read", "find", "fold", "replace"] },
-    target: { type: "string", description: "Read fold:index for current checkpoints, then fold:<id>:catalog for direct stages and line ranges." },
-    offset: integer,
-    limit: integer,
-    query: string,
-    column: integer,
-    queries: { type: "array", items: string },
+    action: {
+      type: "string",
+      enum: ["read", "find", "fold", "replace"],
+      description: "read: inspect archived lines; find: locate completed groups; fold/replace: rewrite completed ranges into a summary (or delete with text:null).",
+    },
+    target: {
+      type: "string",
+      description: "action='read' only. 'fold:index' lists current checkpoints; 'fold:<foldId>' reads an archive, ':catalog' its stage directory, and '#L<a>-L<b>' / '#S<seq>' select lines or a repeated result. Also accepts 'cut:<compactionId>', 'ingress:<key>', or a bare tool call ID. The x*/r* IDs returned by find are fold/replace range IDs, NOT read targets.",
+    },
+    offset: { ...integer, description: "read only: 1-based first line to return (default 1)." },
+    limit: { ...integer, description: "read only: maximum lines to return (default 160)." },
+    query: { ...string, description: "read only: return only lines containing this literal substring." },
+    column: { ...integer, description: "read only: starting column offset for long lines; pass nextColumn from the previous read." },
+    queries: {
+      type: "array",
+      items: { ...string, description: "Literal substring to search for (max 512 characters)." },
+      minItems: 1,
+      maxItems: 8,
+      description: "action='find' only: 1–8 literal queries over completed non-user context groups. Returns matches with x*/r* range IDs for fold/replace start_id/end_id, not read targets.",
+    },
     changes: {
       type: "array",
       minItems: 1,
       maxItems: MAX_FOLD_CHANGES,
+      description: `action='fold' or 'replace': 1–${MAX_FOLD_CHANGES} completed ranges to rewrite. start_id/end_id come from find results or the <live_compact_notice> (honor ranges listed there when provided).`,
       items: {
         type: "object",
         required: ["start_id", "text"],
         additionalProperties: false,
         properties: {
-          start_id: string, end_id: string,
-          text: { anyOf: [{ type: "string", minLength: 1 }, { type: "null" }] },
+          start_id: { ...string, description: idDescription },
+          end_id: { ...string, description: "Optional inclusive last ID from the same find result/notice; defaults to start_id." },
+          text: {
+            anyOf: [{ type: "string", minLength: 1 }, { type: "null" }],
+            description: "Replacement summary for the span; null archives and deletes the span.",
+          },
           correction: { type: "boolean", description: "Experimental only. Append a factual correction to one summary at the tail." },
           override: { type: "boolean", description: "Experimental only. Allow a non-shrinking in-place rewrite of a summary." },
         },
@@ -61,7 +80,10 @@ function register(tools, engines, pairing) {
     name: "live_compact_context",
     host: "independent",
     description:
-      `Read exact archived lines from Live Compact shadow items (action='read', target='ingress:<id>'|'cut:<id>'|'fold:<id>'|'<toolCallId>', optional offset/limit/query), search completed context groups (action='find', queries=[...]), or fold completed multi-stage history ranges (action='fold' or 'replace', changes=[{start_id, end_id?, text}], 1–${MAX_FOLD_CHANGES} changes) ONLY when a <live_compact_notice> is present. Call alone. Use text:null to archive and delete a span. To merge non-adjacent summaries, delete the earlier summary and supply reconciled text for the later span in the same call. Only a single experimental append-only factual correction may proceed without a notice.`,
+      `Live Compact history tool. Call alone, ONLY when a <live_compact_notice> is present (except a single experimental append-only factual correction). ` +
+      `action='read': read exact archived lines. target='fold:index' lists current checkpoints; then use 'fold:<foldId>:catalog' for a stage directory, 'fold:<foldId>' or 'fold:<foldId>#L<start>-L<end>' for archived lines, 'cut:<compactionId>', 'ingress:<key>', or a bare tool call ID. Optional offset/limit/query/column. ` +
+      `action='find': 1–8 literal queries=[...] over completed non-user context groups; returns matches:[{id,tokens,cue}] with x*/r* range IDs that are used ONLY as fold/replace start_id/end_id and are NOT valid read targets. ` +
+      `action='fold' or 'replace': rewrite 1–${MAX_FOLD_CHANGES} completed ranges, changes=[{start_id, end_id?, text}], using start_id/end_id from find results or the notice. Use text:null to archive and delete a span. To merge non-adjacent summaries, delete the earlier summary and supply reconciled text for the later span in the same call.`,
     parameters,
     isConcurrencySafe: () => false,
     output: { schema: { type: "string" }, render: (_args, text) => [{ type: "text", text }] },
